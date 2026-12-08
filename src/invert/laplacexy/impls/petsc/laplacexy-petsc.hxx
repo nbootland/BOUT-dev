@@ -126,6 +126,9 @@ private:
 
   // Use finite volume or finite difference discretization
   bool finite_volume{true};
+  /// Face coefficients as Hermes-3's Div_a_Grad_perp_flows builds them (averages of
+  /// metric products), instead of products of face-averaged metrics
+  bool hermes_stencil{false};
 
   // Y derivatives
   bool include_y_derivs; // Include Y derivative terms?

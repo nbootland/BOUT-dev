@@ -50,6 +50,12 @@ LaplaceXYpetsc::LaplaceXYpetsc(Mesh* m, Options* opt, const CELL_LOC loc)
           .doc("Use finite volume rather than finite difference discretisation.")
           .withDefault(true);
 
+  hermes_stencil =
+      (*opt)["hermes_stencil"]
+          .doc("Finite volume face coefficients as Hermes-3's Div_a_Grad_perp_flows "
+               "(averages of metric products) instead of products of averages")
+          .withDefault(false);
+
   ///////////////////////////////////////////////////
   // Boundary condititions options
   if (localmesh->periodicY(localmesh->xstart)) {
@@ -913,6 +919,23 @@ void LaplaceXYpetsc::setMatrixElementsFiniteVolume(const Field2D& A, const Field
   const Field2D g_22_DC = DC(coords->g_22());
   const Field2D g_23_DC = DC(coords->g_23());
   const Field2D g23_DC = DC(coords->g23());
+  const Field2D Bxy_DC = DC(coords->Bxy());
+
+  // Hermes-3 Div_a_Grad_perp_flows face coefficients (hermes_stencil):
+  //   x face: (J g11_i + J g11_i+1) / (dx_i + dx_i+1)
+  //   y face: -1/2 (J g23_j + J g23_j+1) * 1/2 (G_j + G_j+1) * 2 / (dy_j + dy_j+1),
+  //           G = g_23 / (J B)^2
+  // each times the face average of A, divided by J dx (or J dy) of the cell
+  auto hx = [&](int x, int y, int xn) {
+    return (J_DC(x, y) * g11_DC(x, y) + J_DC(xn, y) * g11_DC(xn, y))
+           / (dx_DC(x, y) + dx_DC(xn, y));
+  };
+  auto hy = [&](int x, int y, int yn) {
+    const BoutReal G = g_23_DC(x, y) / SQ(J_DC(x, y) * Bxy_DC(x, y));
+    const BoutReal Gn = g_23_DC(x, yn) / SQ(J_DC(x, yn) * Bxy_DC(x, yn));
+    return -0.5 * (J_DC(x, y) * g23_DC(x, y) + J_DC(x, yn) * g23_DC(x, yn)) * 0.5
+           * (G + Gn) * 2. / (dy_DC(x, y) + dy_DC(x, yn));
+  };
 
   for (int x = localmesh->xstart; x <= localmesh->xend; x++) {
     for (int y = localmesh->ystart; y <= localmesh->yend; y++) {
@@ -927,7 +950,8 @@ void LaplaceXYpetsc::setMatrixElementsFiniteVolume(const Field2D& A, const Field
       BoutReal dx = 0.5 * (dx_DC(x, y) + dx_DC(x + 1, y));
       BoutReal Acoef = 0.5 * (A(x, y) + A(x + 1, y));
 
-      BoutReal val = Acoef * J * g11 / (J_DC(x, y) * dx * dx_DC(x, y));
+      BoutReal val = hermes_stencil ? Acoef * hx(x, y, x + 1) / (J_DC(x, y) * dx_DC(x, y))
+                                    : Acoef * J * g11 / (J_DC(x, y) * dx * dx_DC(x, y));
       xp = val;
       c = -val;
 
@@ -937,7 +961,8 @@ void LaplaceXYpetsc::setMatrixElementsFiniteVolume(const Field2D& A, const Field
       dx = 0.5 * (dx_DC(x, y) + dx_DC(x - 1, y));
       Acoef = 0.5 * (A(x, y) + A(x - 1, y));
 
-      val = Acoef * J * g11 / (J_DC(x, y) * dx * dx_DC(x, y));
+      val = hermes_stencil ? Acoef * hx(x, y, x - 1) / (J_DC(x, y) * dx_DC(x, y))
+                           : Acoef * J * g11 / (J_DC(x, y) * dx * dx_DC(x, y));
       xm = val;
       c -= val;
 
@@ -958,7 +983,9 @@ void LaplaceXYpetsc::setMatrixElementsFiniteVolume(const Field2D& A, const Field
         BoutReal dy = 0.5 * (dy_DC(x, y) + dy_DC(x, y + 1));
         Acoef = 0.5 * (A(x, y + 1) + A(x, y));
 
-        val = -Acoef * J * g23 * g_23 / (g_22 * J_DC(x, y) * dy * dy_DC(x, y));
+        val = hermes_stencil
+                  ? Acoef * hy(x, y, y + 1) / (J_DC(x, y) * dy_DC(x, y))
+                  : -Acoef * J * g23 * g_23 / (g_22 * J_DC(x, y) * dy * dy_DC(x, y));
         yp = val;
         c -= val;
 
@@ -970,7 +997,9 @@ void LaplaceXYpetsc::setMatrixElementsFiniteVolume(const Field2D& A, const Field
         dy = 0.5 * (dy_DC(x, y) + dy_DC(x, y - 1));
         Acoef = 0.5 * (A(x, y - 1) + A(x, y));
 
-        val = -Acoef * J * g23 * g_23 / (g_22 * J_DC(x, y) * dy * dy_DC(x, y));
+        val = hermes_stencil
+                  ? Acoef * hy(x, y, y - 1) / (J_DC(x, y) * dy_DC(x, y))
+                  : -Acoef * J * g23 * g_23 / (g_22 * J_DC(x, y) * dy * dy_DC(x, y));
         ym = val;
         c -= val;
       }
