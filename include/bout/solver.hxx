@@ -357,6 +357,16 @@ public:
 
   int getIterationOffset() const { return iteration_offset; }
 
+  /// For preconditioners that take Jacobian-vector products of the full RHS
+  /// (Hermes-3's exact neutral block): local size, copies of the evolving
+  /// variables and time derivatives, and one RHS evaluation at the loaded state
+  int localSize() { return getLocalN(); }
+  void copyVars(BoutReal* u) { save_vars(u); }
+  void setVars(BoutReal* u) { load_vars(u); }
+  void copyDerivs(BoutReal* d) { save_derivs(d); }
+  void setDerivs(BoutReal* d) { load_derivs(d); }
+  int evalRHS(BoutReal t) { return run_rhs(t); }
+
 protected:
   friend class SundialsNVectorInterface;
 
